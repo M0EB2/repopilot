@@ -1,0 +1,242 @@
+[
+  {
+    "id": "discount",
+    "file": "cart.py",
+    "find": "subtotal * (100 - discount_percent) / 100",
+    "replace": "subtotal - discount_percent",
+    "bug": "The total function takes off the wrong amount when there is a percentage discount.",
+    "project": "shop"
+  },
+  {
+    "id": "free-shipping",
+    "file": "cart.py",
+    "find": "subtotal >= 50",
+    "replace": "subtotal > 50",
+    "bug": "The shipping function charges for an order of exactly 50.",
+    "project": "shop"
+  },
+  {
+    "id": "add-stock",
+    "file": "inventory.py",
+    "find": "self.stock.get(item, 0) + count",
+    "replace": "count",
+    "bug": "Inventory add forgets the stock that was already there.",
+    "project": "shop"
+  },
+  {
+    "id": "remove-all",
+    "file": "inventory.py",
+    "find": "count > self.stock.get(item, 0)",
+    "replace": "count >= self.stock.get(item, 0)",
+    "bug": "Inventory remove refuses to sell the last items in stock.",
+    "project": "shop"
+  },
+  {
+    "id": "low-stock",
+    "file": "inventory.py",
+    "find": "count < limit",
+    "replace": "count <= limit",
+    "bug": "Inventory low_stock lists items that have enough stock.",
+    "project": "shop"
+  },
+  {
+    "id": "blank-username",
+    "file": "accounts.py",
+    "find": "len(name.strip()) >= 3",
+    "replace": "len(name) >= 3",
+    "bug": "valid_username accepts a name that is only spaces.",
+    "project": "shop"
+  },
+  {
+    "id": "email-case",
+    "file": "accounts.py",
+    "find": "email.strip().lower()",
+    "replace": "email.strip()",
+    "bug": "normalize_email treats capital letters as a different address.",
+    "project": "shop"
+  },
+  {
+    "id": "pagination",
+    "file": "accounts.py",
+    "find": "(number - 1) * size",
+    "replace": "number * size",
+    "bug": "The page function skips the first page of items.",
+    "project": "shop"
+  },
+  {
+    "id": "slug-edges",
+    "file": "text.py",
+    "find": ".strip(\"-\")\n",
+    "replace": "\n",
+    "bug": "slugify leaves dashes at the start or end.",
+    "project": "shop"
+  },
+  {
+    "id": "truncate-length",
+    "file": "text.py",
+    "find": "text[:limit - 3]",
+    "replace": "text[:limit]",
+    "bug": "truncate returns text longer than the limit.",
+    "project": "shop"
+  },
+  {
+    "id": "initials-case",
+    "file": "text.py",
+    "find": "word[0].upper()",
+    "replace": "word[0]",
+    "bug": "initials are not capitalized.",
+    "project": "shop"
+  },
+  {
+    "id": "word-case",
+    "file": "text.py",
+    "find": "text.lower().split()",
+    "replace": "text.split()",
+    "bug": "word_counts counts the same word separately when capitals differ.",
+    "project": "shop"
+  },
+  {
+    "id": "mask-card",
+    "file": "text.py",
+    "find": "\"*\" * (len(number) - 4)",
+    "replace": "\"*\" * len(number)",
+    "bug": "mask_card returns a result longer than the card number.",
+    "project": "shop"
+  },
+  {
+    "id": "palindrome",
+    "file": "text.py",
+    "find": "for c in text if c.isalnum()",
+    "replace": "for c in text",
+    "bug": "is_palindrome rejects phrases with punctuation.",
+    "project": "shop"
+  },
+  {
+    "id": "empty-tags",
+    "file": "text.py",
+    "find": "for tag in raw.split(\",\") if tag.strip()]",
+    "replace": "for tag in raw.split(\",\")]",
+    "bug": "parse_tags returns empty tags.",
+    "project": "shop"
+  },
+  {
+    "id": "order-quantity",
+    "file": "orders.py",
+    "find": "line[\"price\"] * line[\"quantity\"]",
+    "replace": "line[\"price\"]",
+    "bug": "order_total is too low when someone buys more than one.",
+    "project": "shop"
+  },
+  {
+    "id": "coupon-negative",
+    "file": "orders.py",
+    "find": "max(amount - coupon, 0)",
+    "replace": "amount - coupon",
+    "bug": "A large coupon gives a negative amount.",
+    "project": "shop"
+  },
+  {
+    "id": "tax",
+    "file": "orders.py",
+    "find": "amount * (1 + rate)",
+    "replace": "amount * rate",
+    "bug": "add_tax returns a much smaller number than expected.",
+    "project": "shop"
+  },
+  {
+    "id": "cancel-paid",
+    "file": "orders.py",
+    "find": "(\"new\", \"paid\")",
+    "replace": "(\"new\",)",
+    "bug": "Customers cannot cancel an order they have paid for.",
+    "project": "shop"
+  },
+  {
+    "id": "order-sort",
+    "file": "orders.py",
+    "find": "reverse=True",
+    "replace": "reverse=False",
+    "bug": "newest_first shows the oldest order first.",
+    "project": "shop"
+  },
+  {
+    "id": "revenue",
+    "file": "orders.py",
+    "find": " if order[\"status\"] == \"paid\"",
+    "replace": "",
+    "bug": "paid_revenue includes orders that were not paid.",
+    "project": "shop"
+  },
+  {
+    "id": "average-empty",
+    "file": "orders.py",
+    "find": " if amounts else 0",
+    "replace": "",
+    "bug": "average_order crashes when there are no orders.",
+    "project": "shop"
+  },
+  {
+    "id": "split-bill",
+    "file": "orders.py",
+    "find": "1 if i < extra else 0",
+    "replace": "0",
+    "bug": "split_bill loses cents when the bill does not divide evenly.",
+    "project": "shop"
+  },
+  {
+    "id": "leap-century",
+    "file": "schedule.py",
+    "find": " or year % 400 == 0",
+    "replace": "",
+    "bug": "is_leap_year is wrong for the year 2000.",
+    "project": "shop"
+  },
+  {
+    "id": "overlap",
+    "file": "schedule.py",
+    "find": "first[0] < second[1] and second[0] < first[1]",
+    "replace": "first[0] <= second[1] and second[0] <= first[1]",
+    "bug": "Back to back bookings are reported as overlapping.",
+    "project": "shop"
+  },
+  {
+    "id": "minutes",
+    "file": "schedule.py",
+    "find": "{total % 60:02d}",
+    "replace": "{total % 60}",
+    "bug": "format_minutes shows 1:5 instead of 1:05.",
+    "project": "shop"
+  },
+  {
+    "id": "weekday",
+    "file": "schedule.py",
+    "find": "(day + 1) % 7",
+    "replace": "day + 1",
+    "bug": "next_weekday returns an impossible day after day 6.",
+    "project": "shop"
+  },
+  {
+    "id": "closing-time",
+    "file": "schedule.py",
+    "find": "9 <= hour < 17",
+    "replace": "9 <= hour <= 17",
+    "bug": "The shop shows as open at closing time.",
+    "project": "shop"
+  },
+  {
+    "id": "chunk",
+    "file": "schedule.py",
+    "find": "range(0, len(items), size)",
+    "replace": "range(0, len(items) - size + 1, size)",
+    "bug": "chunk drops the leftover items.",
+    "project": "shop"
+  },
+  {
+    "id": "unique-order",
+    "file": "schedule.py",
+    "find": "list(dict.fromkeys(items))",
+    "replace": "sorted(set(items))",
+    "bug": "unique_in_order changes the order of the items.",
+    "project": "shop"
+  }
+]
