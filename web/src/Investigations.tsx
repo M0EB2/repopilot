@@ -1,8 +1,10 @@
-import { FormEvent, useState } from "react";
+import { FormEvent, useEffect, useState } from "react";
 import { loadAI } from "./ai";
 import { api, Repo } from "./api";
 
 type Result = { fix_id?: string; fixed: boolean; diff: string; review?: { approved: boolean | null; comments: string }; attempts: { explanation?: string; result: string; output: string }[] };
+type Run = { id: string; time: string; bug: string; model: string; fixed: boolean; diff: string;
+  review?: { approved: boolean | null; comments: string } };
 const field = "w-full rounded-md border border-line bg-panel px-3 py-2";
 
 export default function Investigations({ repos }: { repos: Repo[] }) {
@@ -17,6 +19,9 @@ export default function Investigations({ repos }: { repos: Repo[] }) {
   const [issues, setIssues] = useState<{ number: number; title: string; body: string }[]>([]);
   const [confirm, setConfirm] = useState(false);
   const [pr, setPr] = useState("");
+  const [runs, setRuns] = useState<Run[]>([]);
+  const refresh = () => chosen && api<Run[]>(`/repos/${chosen}/history`).then(setRuns).catch(() => {});
+  useEffect(() => { refresh(); }, [chosen]);
 
   async function loadIssues() {
     setError("");
@@ -42,11 +47,13 @@ export default function Investigations({ repos }: { repos: Repo[] }) {
       setResult(await api<Result>(`/repos/${chosen}/debug`, { bug, provider: ai.provider, model: ai.model, api_key: ai.key }));
     } catch (err) { setError((err as Error).message); }
     setBusy(false);
+    refresh();
   }
 
   if (!ai.model) return <p className="text-mist">Choose your AI and model on the Ask AI page first.</p>;
   if (!chosen) return <p className="text-mist">Add a repository first.</p>;
   return (
+    <div>
     <form onSubmit={submit} className="max-w-3xl space-y-4">
       <p className="text-mist">Using {ai.model} ({ai.provider})</p>
       <select value={chosen} onChange={(e) => { setRepo(e.target.value); setIssues([]); setResult(undefined); }} aria-label="Repository" className={field}>
@@ -104,5 +111,27 @@ export default function Investigations({ repos }: { repos: Repo[] }) {
         </>
       )}
     </form>
+    <History runs={runs} />
+    </div>
+  );
+}
+
+function History({ runs }: { runs: Run[] }) {
+  if (!runs.length) return null;
+  return (
+    <section className="mt-8 max-w-3xl space-y-2">
+      <h2 className="font-semibold">Past investigations</h2>
+      {runs.map((r) => (
+        <details key={r.id} className="rounded-lg border border-line p-3">
+          <summary>
+            <span className={r.fixed ? "text-amber" : "text-rust"}>{r.fixed ? "Fixed" : "Not fixed"}</span>{" "}
+            {r.bug.split("\n")[0].slice(0, 80)} <span className="text-mist">{new Date(r.time).toLocaleString()}</span>
+          </summary>
+          <p className="my-2 text-sm text-mist">Model: {r.model}</p>
+          {r.review && <p className="text-sm">{r.review.comments}</p>}
+          {r.diff && <pre className="mt-2 max-h-64 overflow-auto font-mono text-xs">{r.diff}</pre>}
+        </details>
+      ))}
+    </section>
   );
 }

@@ -5,7 +5,7 @@ import uuid
 from fastapi import FastAPI, HTTPException
 from pydantic import BaseModel, SecretStr
 
-from . import ask, debug, github, health, ingest, memory, pulls, sandbox, search, symbols
+from . import ask, debug, github, health, history, ingest, memory, pulls, sandbox, search, symbols
 
 app = FastAPI(title="RepoPilot")
 
@@ -170,6 +170,7 @@ def debug_repo(repo_id: str, request: DebugRequest):
         root = ingest.DATA_DIR / "repos" / repo_id
         result = debug.investigate(root, files, request.bug, request.provider, request.model,
                                    request.api_key.get_secret_value(), memory.as_prompt(repo_id))
+        history.record(repo_id, request.bug, request.model, result)
         changed = result.pop("files", None)
         if changed:  # keep the tested fix here, so the browser can't swap in different code
             originals = {p: (root / p).read_text(encoding="utf-8") for p in changed}
@@ -222,3 +223,9 @@ def get_notes(repo_id: str):
 def set_notes(repo_id: str, request: Notes):
     load_index(repo_id)
     return memory.save(repo_id, request.notes)
+
+
+@app.get("/repos/{repo_id}/history")
+def repo_history(repo_id: str):
+    load_index(repo_id)
+    return list(reversed(history.load(repo_id)))
