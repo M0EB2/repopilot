@@ -1,6 +1,8 @@
 import json
+import shutil
 import subprocess
 import uuid
+from datetime import datetime, timezone
 
 from fastapi import FastAPI, HTTPException
 from pydantic import BaseModel, SecretStr
@@ -23,10 +25,9 @@ def load_index(repo_id: str) -> list[dict]:
     raise HTTPException(404, "Repository not found")
 
 
-@app.post("/repos")
-def add_repo(request: RepoRequest):
+def clone_and_index(url: str) -> dict:
     try:
-        repo_id, root = ingest.clone(request.url)
+        repo_id, root = ingest.clone(url)
     except ValueError as error:
         raise HTTPException(400, str(error))
     except (subprocess.CalledProcessError, subprocess.TimeoutExpired):
@@ -36,6 +37,34 @@ def add_repo(request: RepoRequest):
     index_dir.mkdir(parents=True, exist_ok=True)
     (index_dir / f"{repo_id}.json").write_text(json.dumps(files))
     return {"id": repo_id, "files": len(files), "lines": sum(f["lines"] for f in files)}
+
+
+@app.post("/repos")
+def add_repo(request: RepoRequest):
+    return clone_and_index(request.url)
+
+
+class Empty(BaseModel):  # a JSON body stops other websites from posting here
+    pass
+
+
+@app.post("/repos/{repo_id}/update")
+def update_repo(repo_id: str, _: Empty):
+    load_index(repo_id)
+    return clone_and_index(f"https://github.com/{repo_id.replace('__', '/', 1)}")
+
+
+@app.post("/repos/{repo_id}/delete")
+def delete_repo(repo_id: str, _: Empty):
+    load_index(repo_id)  # only ids that exist can be deleted
+    data = ingest.DATA_DIR
+    if (data / "repos" / repo_id).exists():
+        shutil.rmtree(data / "repos" / repo_id, onexc=ingest.remove_readonly)
+    shutil.rmtree(data / "cache" / repo_id, ignore_errors=True)
+    for path in (data / "indexes" / f"{repo_id}.json", data / "memory" / f"{repo_id}.json",
+                 data / "history" / f"{repo_id}.json", data / "history" / "asks" / f"{repo_id}.json"):
+        path.unlink(missing_ok=True)
+    return {}
 
 
 @app.get("/repos/{repo_id}/files")
@@ -60,8 +89,10 @@ def list_repos():
         languages: dict[str, int] = {}
         for f in files:
             languages[f["language"]] = languages.get(f["language"], 0) + f["lines"]
-        repos.append({"id": path.stem, "files": len(files),
-                      "lines": sum(languages.values()), "languages": languages})
+        repos.append({"id": path.stem, "files": len(files), "lines": sum(languages.values()),
+                      "languages": languages, "notes": len(memory.load(path.stem)),
+                      "investigations": len(history.load(path.stem)),
+                      "updated": datetime.fromtimestamp(path.stat().st_mtime, timezone.utc).isoformat(timespec="seconds")})
     return repos
 
 
@@ -103,6 +134,7 @@ def ask_repo(repo_id: str, request: AskRequest):
         answer = ask.complete(request.provider, request.model, request.api_key.get_secret_value(), messages)
     except RuntimeError as error:
         raise HTTPException(502, str(error))
+    history.record_ask(repo_id, request.question, request.model, answer, sources)
     return {"answer": answer, "sources": sources}
 
 
@@ -117,11 +149,8 @@ def github_call(action):
 
 @app.get("/github/me")
 def github_me():
-    return {"login": github.session.get("login")}
-
-
-class Empty(BaseModel):  # a JSON body stops other websites from posting here
-    pass
+    s = github.session
+    return {"login": s.get("login"), "name": s.get("name"), "avatar": s.get("avatar"), "url": s.get("url")}
 
 
 @app.post("/github/start")
@@ -229,3 +258,51 @@ def set_notes(repo_id: str, request: Notes):
 def repo_history(repo_id: str):
     load_index(repo_id)
     return list(reversed(history.load(repo_id)))
+
+
+@app.get("/repos/{repo_id}/asks")
+def repo_asks(repo_id: str):
+    load_index(repo_id)
+    return list(reversed(history.load_asks(repo_id)))
+
+
+class AITest(BaseModel):
+    provider: str
+    model: str
+    api_key: SecretStr = SecretStr("")
+
+
+@app.post("/ai/test")
+def test_ai(request: AITest):
+    if request.provider not in ask.PROVIDERS:
+        raise HTTPException(400, "Unknown AI provider")
+    try:
+        reply = ask.complete(request.provider, request.model, request.api_key.get_secret_value(),
+                             [{"role": "user", "content": "Reply with the single word OK."}])
+    except RuntimeError as error:
+        raise HTTPException(502, str(error))
+    return {"ok": True, "reply": reply[:100]}
+
+
+@app.get("/overview")
+def overview():
+    repos = list_repos()
+    languages: dict[str, int] = {}
+    for r in repos:
+        for name, lines in r["languages"].items():
+            languages[name] = languages.get(name, 0) + lines
+    runs = history.all_runs()
+    benchmark = None
+    saved = ingest.DATA_DIR / "benchmark_results.json"
+    if saved.is_file():
+        results = json.loads(saved.read_text(encoding="utf-8"))
+        valid = [r for r in results if r["status"] in ("fixed", "not fixed")]
+        if results:
+            benchmark = {"model": results[-1]["model"], "total": len(results), "valid": len(valid),
+                         "fixed": sum(r["status"] == "fixed" for r in valid)}
+    return {"repos": len(repos), "files": sum(r["files"] for r in repos),
+            "lines": sum(r["lines"] for r in repos), "languages": languages,
+            "investigations": {"total": len(runs), "fixed": sum(r["fixed"] for r in runs),
+                               "recent": [{k: r[k] for k in ("repo", "bug", "fixed", "time", "model")}
+                                          for r in runs[:5]]},
+            "benchmark": benchmark}

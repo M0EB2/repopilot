@@ -34,15 +34,23 @@ def clone(url: str) -> tuple[str, Path]:
     owner, name = parse_github_url(url)
     repo_id = f"{owner}__{name}"
     dest = DATA_DIR / "repos" / repo_id
+    fresh = dest.parent / f"{repo_id}.new"
+    dest.parent.mkdir(parents=True, exist_ok=True)
+    if fresh.exists():
+        shutil.rmtree(fresh, onexc=remove_readonly)
+    try:
+        subprocess.run(
+            ["git", "-c", "core.symlinks=false", "clone", "--depth", "50",
+             f"https://github.com/{owner}/{name}.git", str(fresh)],
+            check=True, capture_output=True, text=True, timeout=120,
+            env={**os.environ, "GIT_TERMINAL_PROMPT": "0"},
+        )
+    except BaseException:
+        shutil.rmtree(fresh, ignore_errors=True)
+        raise
     if dest.exists():
         shutil.rmtree(dest, onexc=remove_readonly)
-    dest.parent.mkdir(parents=True, exist_ok=True)
-    subprocess.run(
-        ["git", "-c", "core.symlinks=false", "clone", "--depth", "50",
-         f"https://github.com/{owner}/{name}.git", str(dest)],
-        check=True, capture_output=True, text=True, timeout=120,
-        env={**os.environ, "GIT_TERMINAL_PROMPT": "0"},
-    )
+    fresh.rename(dest)
     return repo_id, dest
 
 

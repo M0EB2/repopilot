@@ -26,3 +26,21 @@ def test_index_skips_symlinks(tmp_path):
     except OSError:
         pytest.skip("this account can't create symlinks")
     assert [f["path"] for f in index_files(tmp_path)] == ["A.java"]
+
+
+def test_failed_update_keeps_the_old_copy(monkeypatch):
+    import subprocess
+
+    from app import ingest
+
+    old = ingest.DATA_DIR / "repos" / "o__r"
+    old.mkdir(parents=True)
+    (old / "keep.txt").write_text("x")
+
+    def fail(*args, **kwargs):
+        raise subprocess.CalledProcessError(1, "git")
+
+    monkeypatch.setattr(ingest.subprocess, "run", fail)
+    with pytest.raises(subprocess.CalledProcessError):
+        ingest.clone("https://github.com/o/r")
+    assert (old / "keep.txt").exists() and not (old.parent / "o__r.new").exists()

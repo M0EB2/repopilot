@@ -37,7 +37,9 @@ your public repositories. The token is kept in memory until the server stops.
 Forks can use their own OAuth app (Device Flow enabled) by setting `GITHUB_CLIENT_ID`.
 
 ## MCP server
-Add repositories in the app first, then add this to your MCP client, using your own paths:
+Add repositories in the app first, then add this to your MCP client, using your own paths. Tools are
+read-only except `run_test_suite`, which stays off unless you add `"env": {"REPOPILOT_MCP_ALLOW_TESTS": "1"}`.
+
 
     {"mcpServers": {"repopilot": {
       "command": "C:\\path\\to\\repopilot\\.venv\\Scripts\\python.exe",

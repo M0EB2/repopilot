@@ -38,7 +38,11 @@ def poll() -> dict:
     if "access_token" in reply:
         token = reply["access_token"]
         session.clear()
-        session.update(token=token, login=call("https://api.github.com/user", token=token)["login"])
+        user = call("https://api.github.com/user", token=token)
+        avatar = user.get("avatar_url") or ""
+        session.update(token=token, login=user["login"], name=user.get("name"),
+                       avatar=avatar if avatar.startswith("https://avatars.githubusercontent.com/") else "",
+                       url=f"https://github.com/{user['login']}")
     elif reply.get("error") == "slow_down":
         return {"login": None, "interval": reply.get("interval", 10)}
     elif reply.get("error") != "authorization_pending":

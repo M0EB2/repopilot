@@ -1,10 +1,11 @@
 """Read-only RepoPilot tools for any MCP client."""
 import logging
+import os
 import subprocess
 
 from mcp.server.fastmcp import FastMCP
 
-from . import ingest, memory, search, symbols
+from . import deps, health, history, ingest, memory, sandbox, search, symbols
 
 mcp = FastMCP("repopilot")
 
@@ -96,3 +97,53 @@ def get_repository_notes(repo_id: str) -> list[str]:
     log.info("get_repository_notes %r", repo_id)
     repo(repo_id)
     return memory.load(repo_id)
+
+
+@mcp.tool()
+def get_file_history(repo_id: str, path: str, limit: int = 10) -> str:
+    """Show recent commits that changed one file. Re-add the repository to fetch newer history."""
+    log.info("get_file_history %r %r %s", repo_id, path, limit)
+    root, files = repo(repo_id)
+    if path not in {f["path"] for f in files}:
+        raise ValueError("File not found")
+    return subprocess.run(
+        ["git", "-C", str(root), "log", f"-{max(1, min(limit, 50))}", "--date=short",
+         "--pretty=%h %ad %an: %s", "--", path],
+        check=True, capture_output=True, encoding="utf-8", errors="replace",
+        stdin=subprocess.DEVNULL, timeout=30).stdout
+
+
+@mcp.tool()
+def analyze_dependencies(repo_id: str) -> list[dict]:
+    """List declared dependencies and versions (requirements.txt, package.json, pom.xml). Does not check for vulnerabilities."""
+    log.info("analyze_dependencies %r", repo_id)
+    root, files = repo(repo_id)
+    return deps.list_dependencies(root, files)
+
+
+@mcp.tool()
+def run_test_suite(repo_id: str) -> str:
+    """Run the repository's tests in Docker. Off unless REPOPILOT_MCP_ALLOW_TESTS=1 is set."""
+    log.info("run_test_suite %r", repo_id)
+    if os.getenv("REPOPILOT_MCP_ALLOW_TESTS") != "1":
+        raise PermissionError("Running tests is turned off. Set REPOPILOT_MCP_ALLOW_TESTS=1 in the MCP server's environment to allow it.")
+    repo(repo_id)
+    result = sandbox.run_tests(ingest.DATA_DIR / "repos" / repo_id)
+    return f"{'PASSED' if result['passed'] else 'FAILED'} ({result['stage']})\n{result['output']}"
+
+
+@mcp.tool()
+def get_health_report(repo_id: str) -> list[dict]:
+    """Static checks: TODOs, long functions, files without a matching test, unpinned Python packages."""
+    log.info("get_health_report %r", repo_id)
+    root, files = repo(repo_id)
+    return health.report(root, files)
+
+
+@mcp.tool()
+def get_investigation_history(repo_id: str, limit: int = 5) -> list[dict]:
+    """Past debugging investigations for a repository: bug report, result and proposed diff."""
+    log.info("get_investigation_history %r %s", repo_id, limit)
+    repo(repo_id)
+    runs = list(reversed(history.load(repo_id)))[:max(1, min(limit, 20))]
+    return [{k: r[k] for k in ("time", "bug", "model", "fixed", "diff")} for r in runs]
