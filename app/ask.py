@@ -1,5 +1,6 @@
 """Pick relevant code and ask the user's chosen model about it."""
 import json
+import math
 import re
 import urllib.error
 import urllib.request
@@ -22,9 +23,16 @@ SYSTEM = (
 )
 
 
+def tokens(text: str) -> list[str]:
+    """Split code names into words: findOwnerById and find_owner_by_id both give find, owner, by, id."""
+    text = re.sub(r"([a-z0-9])([A-Z])", r"\1 \2", text)
+    found = re.findall(r"[a-z0-9]+", text.lower())
+    return [w[:-1] if len(w) > 3 and w.endswith("s") else w for w in found if len(w) >= 2]
+
+
 def build_context(root: Path, files: list[dict], question: str, budget: int = 24_000):
-    words = {w for w in re.findall(r"[a-z0-9_]{3,}", question.lower())} - STOP
-    scored = []
+    words = set(tokens(question)) - STOP
+    chunks = []
     for f in files:
         if Path(f["path"]).name.startswith(".env"):  # likely secrets
             continue
@@ -36,10 +44,25 @@ def build_context(root: Path, files: list[dict], question: str, budget: int = 24
         for start, end in spans:
             end = min(end, start + 79, len(lines))
             body = "\n".join(f"{n}: {lines[n - 1]}" for n in range(start, end + 1))
-            score = sum((w in body.lower()) + 3 * (w in f["path"].lower()) for w in words)
-            if score:
-                scored.append((score, f["path"], start, end, body))
-    scored.sort(key=lambda s: (-s[0], s[1], s[2]))
+            chunks.append((f["path"], start, end, body, tokens("\n".join(lines[start - 1:end]))))
+    if not chunks:
+        return "", []
+    # Words that appear in few excerpts count for more (BM25).
+    average = sum(len(c[4]) for c in chunks) / len(chunks) or 1
+    appears = {w: sum(w in c[4] for c in chunks) for w in words}
+    scored = []
+    for path, start, end, body, toks in chunks:
+        score = 0.0
+        for w in words:
+            tf = toks.count(w)
+            if tf:
+                idf = math.log(1 + (len(chunks) - appears[w] + 0.5) / (appears[w] + 0.5))
+                score += idf * tf * 2.2 / (tf + 1.2 * (0.25 + 0.75 * len(toks) / average))
+            if w in tokens(path):
+                score += 2
+        if score:
+            scored.append((score, path, start, end, body))
+    scored.sort(key=lambda c: (-c[0], c[1], c[2]))
     text, sources = "", []
     for _, path, start, end, body in scored:
         block = f"\n--- {path} ---\n{body}\n"

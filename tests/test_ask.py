@@ -9,3 +9,13 @@ def test_picks_relevant_code_and_skips_env(tmp_path):
     text, sources = build_context(tmp_path, files, "How does login work?")
     assert [s["path"] for s in sources] == ["auth.py"]
     assert "1: def login" in text and "SECRET" not in text
+
+
+def test_finds_code_by_meaning_of_its_name_and_prefers_rare_words(tmp_path):
+    (tmp_path / "a.java").write_text(
+        "class A {\n  Owner findOwnerById(int id) { return null; }\n}\n")
+    (tmp_path / "b.java").write_text("class B {\n  void owner() {}\n  void owner2() {}\n}\n")
+    (tmp_path / "c.java").write_text("class C {\n  void render() {}\n}\n")
+    files = [{"path": p} for p in ("a.java", "b.java", "c.java")]
+    _, sources = build_context(tmp_path, files, "Where is an owner looked up by id?")
+    assert sources[0]["path"] == "a.java" and "c.java" not in [s["path"] for s in sources]
